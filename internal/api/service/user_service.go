@@ -211,6 +211,18 @@ func (s *userService) Update(ctx context.Context, userId string, req dto.UpdateU
 		if curUser.Role != entity.RoleSuperAdmin && curUser.ID.String() != user.ID.String() {
 			return dto.UserNonAdminDetailResponse{}, myerror.New("role not allowed to change password", http.StatusUnauthorized)
 		}
+
+		if curUser.ID == user.ID {
+			if req.OldPassword == nil {
+				return dto.UserNonAdminDetailResponse{}, myerror.New("old password is required", http.StatusBadRequest)
+			}
+
+			validPassword, err := utils.CheckPassword(user.Password, []byte(*req.OldPassword))
+			if err != nil || !validPassword {
+				return dto.UserNonAdminDetailResponse{}, myerror.New("old password is invalid", http.StatusBadRequest)
+			}
+		}
+
 		hashPassword, err := utils.HashPassword(*req.Password)
 		if err != nil {
 			return dto.UserNonAdminDetailResponse{}, err

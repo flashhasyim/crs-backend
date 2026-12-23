@@ -79,7 +79,14 @@ func (c *disciplineGroupController) GetAll(ctx *gin.Context) {
 
 func (c *disciplineGroupController) GetAllConsolidator(ctx *gin.Context) {
 	disciplineGroupId := ctx.Param("discipline_group_id")
-	disciplineGroups, err := c.disciplineGroupService.GetAllConsolidator(ctx.Request.Context(), ctx.Query("search"), disciplineGroupId)
+
+	userId, err := utils.GetUserIdFromCtx(ctx)
+	if err != nil {
+		response.NewFailed("failed get data from body", myerror.New(err.Error(), http.StatusBadRequest)).Send(ctx)
+		return
+	}
+
+	disciplineGroups, err := c.disciplineGroupService.GetAllConsolidator(ctx.Request.Context(), ctx.Query("search"), userId, disciplineGroupId)
 	if err != nil {
 		response.NewFailed("failed get all discipline groups", err).Send(ctx)
 		return
@@ -90,7 +97,14 @@ func (c *disciplineGroupController) GetAllConsolidator(ctx *gin.Context) {
 
 func (c *disciplineGroupController) GetById(ctx *gin.Context) {
 	disciplineGroupId := ctx.Param("discipline_group_id")
-	result, err := c.disciplineGroupService.GetById(ctx.Request.Context(), disciplineGroupId)
+
+	userId, err := utils.GetUserIdFromCtx(ctx)
+	if err != nil {
+		response.NewFailed("failed get data from body", myerror.New(err.Error(), http.StatusBadRequest)).Send(ctx)
+		return
+	}
+
+	result, err := c.disciplineGroupService.GetById(ctx.Request.Context(), userId, disciplineGroupId)
 	if err != nil {
 		response.NewFailed("failed get detail discipline list document", err).Send(ctx)
 		return
@@ -182,7 +196,14 @@ func (c *disciplineGroupController) GenerateExcel(ctx *gin.Context) {
 
 func (c *disciplineGroupController) Statistic(ctx *gin.Context) {
 	packageId := ctx.Param("package_id")
-	res, err := c.disciplineGroupService.GetStatistic(ctx.Request.Context(), packageId)
+
+	userId, err := utils.GetUserIdFromCtx(ctx)
+	if err != nil {
+		response.NewFailed("failed get data from body", myerror.New(err.Error(), http.StatusBadRequest)).Send(ctx)
+		return
+	}
+
+	res, err := c.disciplineGroupService.GetStatistic(ctx.Request.Context(), userId, packageId)
 	if err != nil {
 		response.NewFailed("failed get statistic discipline group", err).Send(ctx)
 		return

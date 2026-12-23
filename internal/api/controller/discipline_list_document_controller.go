@@ -80,7 +80,14 @@ func (c *disciplineListDocumentController) GetAll(ctx *gin.Context) {
 
 func (c *disciplineListDocumentController) GetById(ctx *gin.Context) {
 	disciplineListDocumentId := ctx.Param("discipline_list_document_id")
-	result, err := c.disciplineListDocumentService.GetById(ctx.Request.Context(), disciplineListDocumentId)
+
+	userId, err := utils.GetUserIdFromCtx(ctx)
+	if err != nil {
+		response.NewFailed("failed get data from body", myerror.New(err.Error(), http.StatusBadRequest)).Send(ctx)
+		return
+	}
+
+	result, err := c.disciplineListDocumentService.GetById(ctx.Request.Context(), userId, disciplineListDocumentId)
 	if err != nil {
 		response.NewFailed("failed get detail discipline list document", err).Send(ctx)
 		return

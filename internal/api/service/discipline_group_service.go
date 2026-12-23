@@ -20,14 +20,14 @@ import (
 type (
 	DisciplineGroupService interface {
 		Create(ctx context.Context, req dto.DisciplineGroupRequest) (dto.DisciplineGroupResponse, error)
-		GetById(ctx context.Context, disciplineGroupId string) (dto.DisciplineGroupResponse, error)
+		GetById(ctx context.Context, userId, disciplineGroupId string) (dto.DisciplineGroupResponse, error)
 		GetAll(ctx context.Context, userId string, metaReq meta.Meta) ([]dto.DisciplineGroupResponse, meta.Meta, error)
-		GetAllConsolidator(ctx context.Context, search, userId string) ([]dto.DisciplineGroupConsolidatorResponse, error)
+		GetAllConsolidator(ctx context.Context, search, userId, disciplineGroupId string) ([]dto.DisciplineGroupConsolidatorResponse, error)
 		Update(ctx context.Context, req dto.DisciplineGroupRequest) error
 		Delete(ctx context.Context, userId, disciplineGroupId string) error
 		GeneratePDF(ctx context.Context, userId, disciplineGroupId string) (*bytes.Buffer, string, error)
 		GenerateExcel(ctx context.Context, userId, disciplineGroupId string) (*bytes.Buffer, string, error)
-		GetStatistic(ctx context.Context, packageId string) (dto.DisciplineGroupStatistic, error)
+		GetStatistic(ctx context.Context, userId, packageId string) (dto.DisciplineGroupStatistic, error)
 		ConstructGeneratePDF(disciplineGroup entity.DisciplineGroup, contractor entity.User) []mypdf.GenerateRequestData
 	}
 
@@ -87,6 +87,14 @@ func (s *disciplineGroupService) Create(ctx context.Context, req dto.DisciplineG
 		contractor = user
 	}
 
+	var consolidatorUserIDs []string
+	for _, consolidator := range req.DisciplineGroupConsolidators {
+		consolidatorUserIDs = append(consolidatorUserIDs, consolidator.UserID)
+	}
+	if err := s.validateConsolidatorsBelongToPackage(ctx, consolidatorUserIDs, pkg.ID); err != nil {
+		return dto.DisciplineGroupResponse{}, err
+	}
+
 	var consolidatorsInput []entity.DisciplineGroupConsolidator
 	for _, consolidator := range req.DisciplineGroupConsolidators {
 		consolidatorsInput = append(consolidatorsInput, entity.DisciplineGroupConsolidator{
@@ -98,7 +106,7 @@ func (s *disciplineGroupService) Create(ctx context.Context, req dto.DisciplineG
 		ReviewFocus:                  req.ReviewFocus,
 		UserDiscipline:               req.UserDiscipline,
 		DisciplineInitial:            req.DisciplineInitial,
-		PackageID:                    uuid.MustParse(req.PackageID),
+		PackageID:                    pkg.ID,
 		DisciplineGroupConsolidators: consolidatorsInput,
 	})
 	if err != nil {
@@ -114,10 +122,19 @@ func (s *disciplineGroupService) Create(ctx context.Context, req dto.DisciplineG
 	}, nil
 }
 
-func (s *disciplineGroupService) GetById(ctx context.Context, id string) (dto.DisciplineGroupResponse, error) {
+func (s *disciplineGroupService) GetById(ctx context.Context, userId, id string) (dto.DisciplineGroupResponse, error) {
+	pkg, _, err := s.getPackagePermission(ctx, userId)
+	if err != nil {
+		return dto.DisciplineGroupResponse{}, err
+	}
+
 	disciplineGroup, err := s.disciplineGroupRepository.GetByID(ctx, nil, id, "Package", "DisciplineGroupConsolidators.User")
 	if err != nil {
 		return dto.DisciplineGroupResponse{}, err
+	}
+
+	if pkg != nil && pkg.ID != disciplineGroup.PackageID {
+		return dto.DisciplineGroupResponse{}, myerror.New("you not allowed to this package", http.StatusUnauthorized)
 	}
 
 	var consolidatorResponse []dto.DisciplineGroupConsolidatorResponse
@@ -179,7 +196,21 @@ func (s *disciplineGroupService) GetAll(ctx context.Context, userId string, meta
 	return disciplineGroupResponse, metaRes, nil
 }
 
-func (s *disciplineGroupService) GetAllConsolidator(ctx context.Context, search, disciplineGroupId string) ([]dto.DisciplineGroupConsolidatorResponse, error) {
+func (s *disciplineGroupService) GetAllConsolidator(ctx context.Context, search, userId, disciplineGroupId string) ([]dto.DisciplineGroupConsolidatorResponse, error) {
+	pkg, _, err := s.getPackagePermission(ctx, userId)
+	if err != nil {
+		return nil, err
+	}
+
+	disciplineGroup, err := s.disciplineGroupRepository.GetByID(ctx, nil, disciplineGroupId)
+	if err != nil {
+		return nil, err
+	}
+
+	if pkg != nil && pkg.ID != disciplineGroup.PackageID {
+		return nil, myerror.New("you not allowed to this package", http.StatusUnauthorized)
+	}
+
 	consolidator, err := s.disciplineGroupConsolidatorRepository.GetAllConsolidator(ctx, nil, search, disciplineGroupId, "User")
 	if err != nil {
 		return nil, err
@@ -211,6 +242,14 @@ func (s *disciplineGroupService) Update(ctx context.Context, req dto.DisciplineG
 
 	if pkg != nil && pkg.ID != disciplineGroup.PackageID {
 		return myerror.New("you not allowed to this package", http.StatusUnauthorized)
+	}
+
+	var consolidatorUserIDs []string
+	for _, c := range req.DisciplineGroupConsolidators {
+		consolidatorUserIDs = append(consolidatorUserIDs, c.UserID)
+	}
+	if err := s.validateConsolidatorsBelongToPackage(ctx, consolidatorUserIDs, disciplineGroup.PackageID); err != nil {
+		return err
 	}
 
 	// Update fields
@@ -333,9 +372,18 @@ func (s *disciplineGroupService) Delete(ctx context.Context, userId, disciplineG
 }
 
 func (s *disciplineGroupService) GeneratePDF(ctx context.Context, userId, disciplineGroupId string) (*bytes.Buffer, string, error) {
+	pkg, _, err := s.getPackagePermission(ctx, userId)
+	if err != nil {
+		return nil, "", err
+	}
+
 	data, err := s.disciplineGroupRepository.GetByID(ctx, nil, disciplineGroupId, "DisciplineGroupConsolidators.User", "DisciplineListDocuments.Comments.CommentReplies", "DisciplineListDocuments.Document", "DisciplineListDocuments.Comments.User", "Package")
 	if err != nil {
 		return nil, "", err
+	}
+
+	if pkg != nil && pkg.ID != data.PackageID {
+		return nil, "", myerror.New("you not allowed to this package", http.StatusUnauthorized)
 	}
 
 	contractor, err := s.userRepository.GetContractorByPackage(ctx, nil, data.PackageID.String(), "Package")
@@ -353,9 +401,18 @@ func (s *disciplineGroupService) GeneratePDF(ctx context.Context, userId, discip
 }
 
 func (s *disciplineGroupService) GenerateExcel(ctx context.Context, userId, disciplineGroupId string) (*bytes.Buffer, string, error) {
+	pkg, _, err := s.getPackagePermission(ctx, userId)
+	if err != nil {
+		return nil, "", err
+	}
+
 	data, err := s.disciplineGroupRepository.GetByID(ctx, nil, disciplineGroupId, "DisciplineGroupConsolidators.User", "DisciplineListDocuments.Comments.CommentReplies", "DisciplineListDocuments.Document", "DisciplineListDocuments.Comments.User", "Package")
 	if err != nil {
 		return nil, "", err
+	}
+
+	if pkg != nil && pkg.ID != data.PackageID {
+		return nil, "", myerror.New("you not allowed to this package", http.StatusUnauthorized)
 	}
 
 	contractor, err := s.userRepository.GetContractorByPackage(ctx, nil, data.PackageID.String(), "Package")
@@ -372,7 +429,16 @@ func (s *disciplineGroupService) GenerateExcel(ctx context.Context, userId, disc
 	return excelBuffer, filename, nil
 }
 
-func (s *disciplineGroupService) GetStatistic(ctx context.Context, packageId string) (dto.DisciplineGroupStatistic, error) {
+func (s *disciplineGroupService) GetStatistic(ctx context.Context, userId, packageId string) (dto.DisciplineGroupStatistic, error) {
+	pkg, _, err := s.getPackagePermission(ctx, userId)
+	if err != nil {
+		return dto.DisciplineGroupStatistic{}, err
+	}
+
+	if pkg != nil && pkg.ID.String() != packageId {
+		return dto.DisciplineGroupStatistic{}, myerror.New("you not allowed to this package", http.StatusUnauthorized)
+	}
+
 	return s.disciplineGroupRepository.Statistic(ctx, nil, packageId)
 }
 
@@ -463,4 +529,19 @@ func (s *disciplineGroupService) getPackagePermission(ctx context.Context, userI
 	}
 
 	return &pkg, user, nil
+}
+
+func (s *disciplineGroupService) validateConsolidatorsBelongToPackage(ctx context.Context, userIDs []string, packageID uuid.UUID) error {
+	for _, userID := range userIDs {
+		consolidatorUser, err := s.userRepository.GetById(ctx, nil, userID)
+		if err != nil {
+			return err
+		}
+
+		if consolidatorUser.PackageID == nil || *consolidatorUser.PackageID != packageID {
+			return myerror.New("consolidator must belong to the same package", http.StatusBadRequest)
+		}
+	}
+
+	return nil
 }

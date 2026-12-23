@@ -87,7 +87,13 @@ func (c *documentController) CreateBulk(ctx *gin.Context) {
 func (c *documentController) GetByID(ctx *gin.Context) {
 	documentId := ctx.Param("document_id")
 
-	res, err := c.documentService.GetByID(ctx.Request.Context(), documentId)
+	userId, err := utils.GetUserIdFromCtx(ctx)
+	if err != nil {
+		response.NewFailed("failed get data from body", myerror.New(err.Error(), http.StatusBadRequest)).Send(ctx)
+		return
+	}
+
+	res, err := c.documentService.GetByID(ctx.Request.Context(), userId, documentId)
 	if err != nil {
 		response.NewFailed("failed to get document", err).Send(ctx)
 		return

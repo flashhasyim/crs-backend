@@ -50,6 +50,7 @@ type (
 		Name             string  `json:"name" binding:"required"`
 		Email            string  `json:"email" binding:"required,email"`
 		Password         *string `json:"password" binding:""`
+		OldPassword      *string `json:"old_password" binding:""`
 		Initial          string  `json:"initial" binding:"required"`
 		Institution      string  `json:"institution" binding:"required"`
 		PhotoProfile     *string `json:"photo_profile" binding:""`

@@ -14,6 +14,7 @@ import (
 	"github.com/CRS-Project/crs-backend/internal/middleware"
 	mailer "github.com/CRS-Project/crs-backend/internal/pkg/email"
 	"github.com/CRS-Project/crs-backend/internal/pkg/google/oauth"
+	myjwt "github.com/CRS-Project/crs-backend/internal/pkg/jwt"
 	"github.com/gin-gonic/gin"
 )
 
@@ -22,10 +23,13 @@ type RestConfig struct {
 }
 
 func NewRest() RestConfig {
+	if err := myjwt.ValidateConfig(); err != nil {
+		log.Fatalf("invalid JWT configuration: %v", err)
+	}
 	db := db.New()
 	app := gin.Default()
-	server := NewRouter(app)
 	middleware := middleware.New(db)
+	server := NewRouter(app, middleware)
 
 	var (
 		//=========== (PACKAGE) ===========//
@@ -52,7 +56,7 @@ func NewRest() RestConfig {
 		documentService               service.DocumentService               = service.NewDocument(documentRepository, disciplineListDocumentRepository, packageRepository, userRepository, db)
 		commentService                service.CommentService                = service.NewComment(commentRepository, documentRepository, disciplineListDocumentRepository, userRepository, db)
 		disciplineGroupService        service.DisciplineGroupService        = service.NewDisciplineGroup(disciplineGroupRepository, disciplineGroupConsolidatorRepository, disciplineListDocumentRepository, disciplineListDocumentConsolidatorRepository, packageRepository, commentRepository, userRepository, userDisciplineRepository, db)
-		disciplineListDocumentService service.DisciplineListDocumentService = service.NewDisciplineListDocument(disciplineListDocumentRepository, disciplineGroupRepository, disciplineListDocumentConsolidatorRepository, commentRepository, packageRepository, documentRepository, userRepository, userDisciplineRepository, db)
+		disciplineListDocumentService service.DisciplineListDocumentService = service.NewDisciplineListDocument(disciplineListDocumentRepository, disciplineGroupRepository, disciplineGroupConsolidatorRepository, disciplineListDocumentConsolidatorRepository, commentRepository, packageRepository, documentRepository, userRepository, userDisciplineRepository, db)
 		statisticService              service.StatisticService              = service.NewStatistic(statisticRepository, commentRepository, documentRepository, disciplineListDocumentRepository, userRepository, db)
 		packageService                service.PackageService                = service.NewPackage(packageRepository, userRepository, disciplineGroupService, db)
 

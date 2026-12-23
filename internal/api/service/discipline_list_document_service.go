@@ -22,7 +22,7 @@ import (
 type (
 	DisciplineListDocumentService interface {
 		Create(ctx context.Context, req dto.DisciplineListDocumentRequest) (dto.DisciplineListDocumentResponse, error)
-		GetById(ctx context.Context, disciplineListDocumentId string) (dto.DisciplineListDocumentResponse, error)
+		GetById(ctx context.Context, userId, disciplineListDocumentId string) (dto.DisciplineListDocumentResponse, error)
 		GetAll(ctx context.Context, disciplineGroupId, userId string, metaReq meta.Meta) ([]dto.DisciplineListDocumentResponse, meta.Meta, error)
 		Update(ctx context.Context, req dto.UpdateDisciplineListDocumentRequest) error
 		Delete(ctx context.Context, userId, disciplineListDocumentId string) error
@@ -32,6 +32,7 @@ type (
 	disciplineListDocumentService struct {
 		disciplineListDocumentRepository             repository.DisciplineListDocumentRepository
 		disciplineGroupRepository                    repository.DisciplineGroupRepository
+		disciplineGroupConsolidatorRepository        repository.DisciplineGroupConsolidatorRepository
 		disciplineListDocumentConsolidatorRepository repository.DisciplineListDocumentConsolidatorRepository
 		commentRepository                            repository.CommentRepository
 		packageRepository                            repository.PackageRepository
@@ -44,6 +45,7 @@ type (
 
 func NewDisciplineListDocument(disciplineListDocumentRepository repository.DisciplineListDocumentRepository,
 	disciplineGroupRepository repository.DisciplineGroupRepository,
+	disciplineGroupConsolidatorRepository repository.DisciplineGroupConsolidatorRepository,
 	disciplineListDocumentConsolidatorRepository repository.DisciplineListDocumentConsolidatorRepository,
 	commentRepository repository.CommentRepository,
 	packageRepository repository.PackageRepository,
@@ -54,6 +56,7 @@ func NewDisciplineListDocument(disciplineListDocumentRepository repository.Disci
 	return &disciplineListDocumentService{
 		disciplineListDocumentRepository:             disciplineListDocumentRepository,
 		disciplineGroupRepository:                    disciplineGroupRepository,
+		disciplineGroupConsolidatorRepository:        disciplineGroupConsolidatorRepository,
 		disciplineListDocumentConsolidatorRepository: disciplineListDocumentConsolidatorRepository,
 		commentRepository:                            commentRepository,
 		packageRepository:                            packageRepository,
@@ -82,13 +85,6 @@ func (s *disciplineListDocumentService) Create(ctx context.Context, req dto.Disc
 		contractor = user
 	}
 
-	var consolidatorsInput []entity.DisciplineListDocumentConsolidator
-	for _, consolidator := range req.Consolidators {
-		consolidatorsInput = append(consolidatorsInput, entity.DisciplineListDocumentConsolidator{
-			DisciplineGroupConsolidatorID: uuid.MustParse(consolidator.DisciplineGroupConsolidatorID),
-		})
-	}
-
 	disciplinegroup, err := s.disciplineGroupRepository.GetByID(ctx, nil, req.DisciplineGroupID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -97,9 +93,32 @@ func (s *disciplineListDocumentService) Create(ctx context.Context, req dto.Disc
 		return dto.DisciplineListDocumentResponse{}, err
 	}
 
+	if disciplinegroup.PackageID != pkg.ID {
+		return dto.DisciplineListDocumentResponse{}, myerror.New("discipline group does not belong to this package", http.StatusUnauthorized)
+	}
+
 	document, err := s.documentRepository.GetByID(ctx, nil, req.DocumentID)
 	if err != nil {
 		return dto.DisciplineListDocumentResponse{}, err
+	}
+
+	if document.PackageID != pkg.ID {
+		return dto.DisciplineListDocumentResponse{}, myerror.New("document does not belong to this package", http.StatusUnauthorized)
+	}
+
+	var consolidatorIDs []string
+	for _, consolidator := range req.Consolidators {
+		consolidatorIDs = append(consolidatorIDs, consolidator.DisciplineGroupConsolidatorID)
+	}
+	if err := s.validateConsolidatorsBelongToDisciplineGroup(ctx, consolidatorIDs, disciplinegroup.ID); err != nil {
+		return dto.DisciplineListDocumentResponse{}, err
+	}
+
+	var consolidatorsInput []entity.DisciplineListDocumentConsolidator
+	for _, consolidator := range req.Consolidators {
+		consolidatorsInput = append(consolidatorsInput, entity.DisciplineListDocumentConsolidator{
+			DisciplineGroupConsolidatorID: uuid.MustParse(consolidator.DisciplineGroupConsolidatorID),
+		})
 	}
 
 	disciplineListDocumentResult, err := s.disciplineListDocumentRepository.Create(ctx, nil, entity.DisciplineListDocument{
@@ -120,10 +139,19 @@ func (s *disciplineListDocumentService) Create(ctx context.Context, req dto.Disc
 	}, nil
 }
 
-func (s *disciplineListDocumentService) GetById(ctx context.Context, id string) (dto.DisciplineListDocumentResponse, error) {
+func (s *disciplineListDocumentService) GetById(ctx context.Context, userId, id string) (dto.DisciplineListDocumentResponse, error) {
+	pkg, _, err := s.getPackagePermission(ctx, userId)
+	if err != nil {
+		return dto.DisciplineListDocumentResponse{}, err
+	}
+
 	disciplineListDocument, err := s.disciplineListDocumentRepository.GetByID(ctx, nil, id, "Package", "Document", "Consolidators.DisciplineGroupConsolidator.User")
 	if err != nil {
 		return dto.DisciplineListDocumentResponse{}, err
+	}
+
+	if pkg != nil && pkg.ID != disciplineListDocument.PackageID {
+		return dto.DisciplineListDocumentResponse{}, myerror.New("you not allowed to this package", http.StatusUnauthorized)
 	}
 
 	var consolidatorResponse []dto.DisciplineListDocumentConsolidatorResponse
@@ -163,9 +191,18 @@ func (s *disciplineListDocumentService) GetById(ctx context.Context, id string) 
 }
 
 func (s *disciplineListDocumentService) GetAll(ctx context.Context, disciplineGroupId, userId string, metaReq meta.Meta) ([]dto.DisciplineListDocumentResponse, meta.Meta, error) {
-	_, _, err := s.getPackagePermission(ctx, userId)
+	pkg, _, err := s.getPackagePermission(ctx, userId)
 	if err != nil {
 		return nil, meta.Meta{}, err
+	}
+
+	disciplineGroup, err := s.disciplineGroupRepository.GetByID(ctx, nil, disciplineGroupId)
+	if err != nil {
+		return nil, meta.Meta{}, err
+	}
+
+	if pkg != nil && pkg.ID != disciplineGroup.PackageID {
+		return nil, meta.Meta{}, myerror.New("you not allowed to this package", http.StatusUnauthorized)
 	}
 
 	disciplineListDocuments, metaRes, err := s.disciplineListDocumentRepository.GetAllByDisciplineGroupID(ctx, nil, disciplineGroupId, metaReq, "Package", "Document", "Consolidators.DisciplineGroupConsolidator.User")
@@ -232,7 +269,19 @@ func (s *disciplineListDocumentService) Update(ctx context.Context, req dto.Upda
 	if err != nil {
 		return err
 	}
+
+	if document.PackageID != disciplineListDocument.PackageID {
+		return myerror.New("document does not belong to this package", http.StatusUnauthorized)
+	}
 	disciplineListDocument.DocumentID = document.ID
+
+	var consolidatorIDs []string
+	for _, c := range req.Consolidators {
+		consolidatorIDs = append(consolidatorIDs, c.DisciplineGroupConsolidatorID)
+	}
+	if err := s.validateConsolidatorsBelongToDisciplineGroup(ctx, consolidatorIDs, disciplineListDocument.DisciplineGroupID); err != nil {
+		return err
+	}
 
 	consolidatorMap := map[string]bool{}
 	for _, c := range disciplineListDocument.Consolidators {
@@ -308,6 +357,11 @@ func (s *disciplineListDocumentService) Delete(ctx context.Context, userId, disc
 }
 
 func (s *disciplineListDocumentService) GenerateExcel(ctx context.Context, userId, disciplineListDocumentId string) (*bytes.Buffer, string, error) {
+	pkg, _, err := s.getPackagePermission(ctx, userId)
+	if err != nil {
+		return nil, "", err
+	}
+
 	dld, err := s.disciplineListDocumentRepository.GetByID(ctx, nil, disciplineListDocumentId,
 		"Package",
 		"DisciplineGroup",
@@ -317,6 +371,10 @@ func (s *disciplineListDocumentService) GenerateExcel(ctx context.Context, userI
 		"Document")
 	if err != nil {
 		return nil, "", err
+	}
+
+	if pkg != nil && pkg.ID != dld.PackageID {
+		return nil, "", myerror.New("you not allowed to this package", http.StatusUnauthorized)
 	}
 
 	contractor, err := s.userRepository.GetContractorByPackage(ctx, nil, dld.PackageID.String(), "Package")
@@ -413,4 +471,19 @@ func (s *disciplineListDocumentService) getPackagePermission(ctx context.Context
 	}
 
 	return &pkg, user, nil
+}
+
+func (s *disciplineListDocumentService) validateConsolidatorsBelongToDisciplineGroup(ctx context.Context, disciplineGroupConsolidatorIDs []string, disciplineGroupID uuid.UUID) error {
+	for _, id := range disciplineGroupConsolidatorIDs {
+		consolidator, err := s.disciplineGroupConsolidatorRepository.GetByID(ctx, nil, id)
+		if err != nil {
+			return err
+		}
+
+		if consolidator.DisciplineGroupID != disciplineGroupID {
+			return myerror.New("consolidator does not belong to this discipline group", http.StatusBadRequest)
+		}
+	}
+
+	return nil
 }

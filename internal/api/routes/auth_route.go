@@ -12,6 +12,7 @@ func Auth(app *gin.Engine, authcontroller controller.AuthController, middleware 
 		routes.POST("/login", authcontroller.Login)
 		routes.POST("/forget", authcontroller.ForgetPassword)
 		routes.POST("/change", authcontroller.ChangePassword)
+		routes.POST("/change-password", middleware.Authenticate(), authcontroller.ChangeCurrentPassword)
 		routes.GET("/me", middleware.Authenticate(), authcontroller.Me)
 	}
 }

@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"fmt"
 	"net/http"
 	"strings"
 
@@ -27,7 +26,13 @@ var (
 
 func (m Middleware) OnlyAllow(roles ...string) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
-		userRole := ctx.MustGet("role").(string)
+		roleValue, exists := ctx.Get("role")
+		userRole, ok := roleValue.(string)
+		if !exists || !ok || strings.TrimSpace(userRole) == "" {
+			res := response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, ErrTokenNotAllowed)
+			res.SendWithAbort(ctx)
+			return
+		}
 
 		for _, role := range roles {
 			if userRole == role {
@@ -35,9 +40,6 @@ func (m Middleware) OnlyAllow(roles ...string) gin.HandlerFunc {
 				return
 			}
 		}
-
-		fmt.Println(userRole)
-		fmt.Println(roles)
 
 		res := response.NewFailed(MESSAGE_USER_NOT_AUTHORIZED, ErrRoleNotAllowed)
 		res.SendWithAbort(ctx)
@@ -61,7 +63,7 @@ func (m Middleware) Authenticate() gin.HandlerFunc {
 
 		authHeader = strings.Replace(authHeader, "Bearer ", "", -1)
 
-		idToken, err := myjwt.GetPayloadInsideToken(authHeader)
+		idToken, err := myjwt.ParseAccessToken(authHeader)
 		if err != nil {
 			if err.Error() == "token expired" {
 				res := response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, ErrTokenExpired)
@@ -69,7 +71,14 @@ func (m Middleware) Authenticate() gin.HandlerFunc {
 				return
 			}
 
-			res := response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, myerror.ErrGeneral)
+			res := response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, ErrTokenInvalid)
+			res.SendWithAbort(ctx)
+			return
+		}
+
+		role, ok := idToken["role"]
+		if !ok || strings.TrimSpace(role) == "" {
+			res := response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, ErrTokenNotAllowed)
 			res.SendWithAbort(ctx)
 			return
 		}
@@ -78,8 +87,7 @@ func (m Middleware) Authenticate() gin.HandlerFunc {
 		ctx.Set("payload", idToken)
 		ctx.Set("user_id", idToken["user_id"])
 		ctx.Set("email", idToken["email"])
-		ctx.Set("role", idToken["role"])
-		fmt.Println(idToken)
+		ctx.Set("role", role)
 		ctx.Next()
 	}
 }

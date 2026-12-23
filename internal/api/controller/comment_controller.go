@@ -127,7 +127,14 @@ func (c *commentController) GetAllReplyByCommentId(ctx *gin.Context) {
 
 func (c *commentController) GetById(ctx *gin.Context) {
 	commentId := ctx.Param("comment_id")
-	result, err := c.commentService.GetById(ctx.Request.Context(), commentId)
+
+	userId, err := utils.GetUserIdFromCtx(ctx)
+	if err != nil {
+		response.NewFailed("failed get data from body", myerror.New(err.Error(), http.StatusBadRequest)).Send(ctx)
+		return
+	}
+
+	result, err := c.commentService.GetById(ctx.Request.Context(), userId, commentId)
 	if err != nil {
 		response.NewFailed("failed get detail comment", err).Send(ctx)
 		return

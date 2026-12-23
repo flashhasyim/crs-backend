@@ -25,6 +25,7 @@ type (
 		Login(ctx context.Context, req dto.LoginRequest) (dto.LoginResponse, error)
 		ForgetPassword(ctx context.Context, req dto.ForgetPasswordRequest) error
 		ChangePassword(ctx context.Context, req dto.ChangePasswordRequest) error
+		ChangeCurrentPassword(ctx context.Context, userId string, req dto.ChangeCurrentPasswordRequest) error
 		GetMe(ctx context.Context, userId string) (dto.GetMe, error)
 	}
 
@@ -66,7 +67,7 @@ func (s *authService) Login(ctx context.Context, req dto.LoginRequest) (dto.Logi
 		return dto.LoginResponse{}, myerror.New("email or password invalid", http.StatusBadRequest)
 	}
 
-	token, err := myjwt.GenerateToken(map[string]string{
+	token, err := myjwt.GenerateAccessToken(map[string]string{
 		"user_id": user.ID.String(),
 		"email":   user.Email,
 		"role":    string(user.Role),
@@ -91,10 +92,7 @@ func (s *authService) ForgetPassword(ctx context.Context, req dto.ForgetPassword
 		return errors.New("user not verified")
 	}
 
-	token, err := myjwt.GenerateToken(map[string]string{
-		"user_id": user.ID.String(),
-		"email":   user.Email,
-	}, 24*time.Hour)
+	token, err := myjwt.GeneratePasswordResetToken(user.ID.String(), user.Email, myjwt.PasswordResetTokenTTL)
 	if err != nil {
 		return err
 	}
@@ -112,9 +110,42 @@ func (s *authService) ForgetPassword(ctx context.Context, req dto.ForgetPassword
 }
 
 func (s *authService) ChangePassword(ctx context.Context, req dto.ChangePasswordRequest) error {
-	user, err := s.userRepository.GetByEmail(ctx, nil, req.Email)
+	user, err := s.userRepository.GetById(ctx, nil, req.UserID)
 	if err != nil {
 		return err
+	}
+
+	// Defense in depth: a reset token's user_id is the source of truth so a
+	// deleted/recreated account cannot reuse a stale token via its old email,
+	// and a token issued before an email change is rejected.
+	if user.Email != req.Email {
+		return myerror.New("token invalid", http.StatusUnauthorized)
+	}
+
+	hashedPassword, err := utils.HashPassword(req.NewPassword)
+	if err != nil {
+		return err
+	}
+
+	user.Password = hashedPassword
+
+	_, err = s.userRepository.Update(ctx, nil, user)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (s *authService) ChangeCurrentPassword(ctx context.Context, userId string, req dto.ChangeCurrentPasswordRequest) error {
+	user, err := s.userRepository.GetById(ctx, nil, userId)
+	if err != nil {
+		return err
+	}
+
+	validPassword, err := utils.CheckPassword(user.Password, []byte(req.OldPassword))
+	if err != nil || !validPassword {
+		return myerror.New("old password invalid", http.StatusBadRequest)
 	}
 
 	hashedPassword, err := utils.HashPassword(req.NewPassword)

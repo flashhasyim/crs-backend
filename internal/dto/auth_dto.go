@@ -23,7 +23,13 @@ type (
 	}
 
 	ChangePasswordRequest struct {
+		UserID      string
 		Email       string
+		NewPassword string `json:"new_password" binding:"required"`
+	}
+
+	ChangeCurrentPasswordRequest struct {
+		OldPassword string `json:"old_password" binding:"required"`
 		NewPassword string `json:"new_password" binding:"required"`
 	}
 

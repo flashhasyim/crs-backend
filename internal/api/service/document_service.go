@@ -21,7 +21,7 @@ type (
 		Create(ctx context.Context, req dto.CreateDocumentRequest) (dto.DocumentDetailResponse, error)
 		CreateBulk(ctx context.Context, req dto.CreateBulkDocumentRequest) ([]dto.GetAllDocumentResponse, error)
 		GetAll(ctx context.Context, userId string, metaReq meta.Meta) ([]dto.GetAllDocumentResponse, meta.Meta, error)
-		GetByID(ctx context.Context, documentId string) (dto.DocumentDetailResponse, error)
+		GetByID(ctx context.Context, userId, documentId string) (dto.DocumentDetailResponse, error)
 		Update(ctx context.Context, req dto.UpdateDocumentRequest) (dto.DocumentDetailResponse, error)
 		Delete(ctx context.Context, userId, documentId string) error
 	}
@@ -70,6 +70,11 @@ func (s *documentService) Create(ctx context.Context, req dto.CreateDocumentRequ
 		contractor = user
 	}
 
+	createStatus := entity.StatusDocument(req.Status)
+	if createStatus != entity.StatusDocumentIFR && createStatus != entity.StatusDocumentIFU {
+		return dto.DocumentDetailResponse{}, myerror.New("invalid document status", http.StatusBadRequest)
+	}
+
 	documentResult, err := s.documentRepository.Create(ctx, nil, entity.Document{
 		ContractorID:             contractor.ID,
 		DocumentUrl:              req.DocumentUrl,
@@ -85,7 +90,7 @@ func (s *documentService) Create(ctx context.Context, req dto.CreateDocumentRequ
 		DocumentType:             req.DocumentType,
 		DocumentCategory:         req.DocumentCategory,
 		DueDate:                  req.DueDate,
-		Status:                   entity.StatusDocument(req.Status),
+		Status:                   createStatus,
 	})
 	if err != nil {
 		return dto.DocumentDetailResponse{}, err
@@ -291,10 +296,19 @@ func (s *documentService) GetAll(ctx context.Context, userId string, metaReq met
 	return getDocuments, metaRes, nil
 }
 
-func (s *documentService) GetByID(ctx context.Context, documentId string) (dto.DocumentDetailResponse, error) {
+func (s *documentService) GetByID(ctx context.Context, userId, documentId string) (dto.DocumentDetailResponse, error) {
+	pkg, _, err := s.getPackagePermission(ctx, userId)
+	if err != nil {
+		return dto.DocumentDetailResponse{}, err
+	}
+
 	document, err := s.documentRepository.GetByID(ctx, nil, documentId, "Contractor", "Package")
 	if err != nil {
 		return dto.DocumentDetailResponse{}, err
+	}
+
+	if pkg != nil && document.PackageID != pkg.ID {
+		return dto.DocumentDetailResponse{}, myerror.New("you don't have permission for this package", http.StatusUnauthorized)
 	}
 
 	return dto.DocumentDetailResponse{
@@ -331,6 +345,11 @@ func (s *documentService) Update(ctx context.Context, req dto.UpdateDocumentRequ
 		return dto.DocumentDetailResponse{}, myerror.New("you don't have permission for this package", http.StatusUnauthorized)
 	}
 
+	status := entity.StatusDocument(req.Status)
+	if status != entity.StatusDocumentIFR && status != entity.StatusDocumentIFU {
+		return dto.DocumentDetailResponse{}, myerror.New("invalid document status", http.StatusBadRequest)
+	}
+
 	document.DocumentUrl = req.DocumentUrl
 	document.DocumentSerialNumber = req.DocumentSerialNumber
 	document.CTRNumber = req.CTRNumber
@@ -342,7 +361,7 @@ func (s *documentService) Update(ctx context.Context, req dto.UpdateDocumentRequ
 	document.SubDiscipline = req.SubDiscipline
 	document.DocumentType = req.DocumentType
 	document.DocumentCategory = req.DocumentCategory
-	document.Status = entity.StatusDocument(req.Status)
+	document.Status = status
 	document.DueDate = req.DueDate
 	document.UpdatedBy = uuid.MustParse(req.UserID)
 

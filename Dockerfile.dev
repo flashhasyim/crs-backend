@@ -29,5 +29,8 @@ COPY --from=builder /app/internal/pkg/email/template ./internal/pkg/email/templa
 
 EXPOSE 8887
 
+# Copy data seeder
+COPY --from=builder /app/db/seeder/data ./db/seeder/data
+
 # Jalankan binary
-CMD ["./main"]
+CMD ["/app/main"]

@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"net/http"
+
 	"github.com/CRS-Project/crs-backend/internal/api/service"
 	"github.com/CRS-Project/crs-backend/internal/dto"
 	myerror "github.com/CRS-Project/crs-backend/internal/pkg/error"
@@ -15,6 +17,7 @@ type (
 		Login(ctx *gin.Context)
 		ForgetPassword(ctx *gin.Context)
 		ChangePassword(ctx *gin.Context)
+		ChangeCurrentPassword(ctx *gin.Context)
 		Me(ctx *gin.Context)
 	}
 
@@ -77,14 +80,42 @@ func (c *authController) ChangePassword(ctx *gin.Context) {
 		return
 	}
 
-	claims, err := myjwt.GetPayloadInsideToken(token)
+	claims, err := myjwt.ParsePasswordResetToken(token)
 	if err != nil {
 		response.NewFailed("failed change password", err).Send(ctx)
 		return
 	}
 
 	req.Email = claims["email"]
+	req.UserID = claims["user_id"]
+	if req.Email == "" || req.UserID == "" {
+		response.NewFailed("failed change password", myerror.New("token invalid", http.StatusUnauthorized)).Send(ctx)
+		return
+	}
+
 	if err := c.authService.ChangePassword(ctx, req); err != nil {
+		response.NewFailed("failed change password", err).Send(ctx)
+		return
+	}
+
+	response.NewSuccess("success change password", nil).Send(ctx)
+}
+
+func (c *authController) ChangeCurrentPassword(ctx *gin.Context) {
+	userId, err := utils.GetUserIdFromCtx(ctx)
+	if err != nil {
+		response.NewFailed("failed get user id", err).Send(ctx)
+		return
+	}
+
+	var req dto.ChangeCurrentPasswordRequest
+	if err := ctx.ShouldBind(&req); err != nil {
+		err = myerror.GetErrBodyRequest(err, dto.ChangeCurrentPasswordRequest{})
+		response.NewFailed("failed get data from body", err).Send(ctx)
+		return
+	}
+
+	if err := c.authService.ChangeCurrentPassword(ctx.Request.Context(), userId, req); err != nil {
 		response.NewFailed("failed change password", err).Send(ctx)
 		return
 	}

@@ -17,11 +17,13 @@ func Seeding(db *gorm.DB) error {
 	}
 
 	fmt.Println(mylog.ColorizeInfo("\n=========== Start Seeding ==========="))
+
 	for _, seeder := range seeders {
 		if err := seeder(db); err != nil {
-			return err
+			return fmt.Errorf("seeding failed: %w", err)
 		}
 	}
 
+	fmt.Println(mylog.ColorizeInfo("=========== Seeding Completed ==========="))
 	return nil
 }

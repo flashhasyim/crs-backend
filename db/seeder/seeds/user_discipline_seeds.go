@@ -2,7 +2,6 @@ package seeds
 
 import (
 	"encoding/json"
-
 	"os"
 
 	"github.com/CRS-Project/crs-backend/internal/entity"
@@ -12,11 +11,11 @@ import (
 
 func SeederUserDiscipline(db *gorm.DB) error {
 	mylog.Infof("[PROCESS] Seeding user disciplines...")
+
 	jsonFile, err := os.Open("./db/seeder/data/user_discipline_data.json")
 	if err != nil {
 		return err
 	}
-
 	defer jsonFile.Close()
 
 	var listEntity []entity.UserDiscipline

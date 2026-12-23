@@ -18,7 +18,7 @@ type (
 	CommentService interface {
 		Create(ctx context.Context, req dto.CommentRequest) (dto.CommentResponse, error)
 		Reply(ctx context.Context, req dto.CommentRequest) (dto.CommentResponse, error)
-		GetById(ctx context.Context, id string) (dto.CommentResponse, error)
+		GetById(ctx context.Context, userId, id string) (dto.CommentResponse, error)
 		GetAllByDisciplineListDocumentId(ctx context.Context, userId, disciplineListDocumentId string, metaReq meta.Meta) ([]dto.CommentResponse, meta.Meta, error)
 		GetAllByReplyId(ctx context.Context, userId, disciplineListDocumentId, replyId string, metaReq meta.Meta) ([]dto.CommentResponse, meta.Meta, error)
 		Update(ctx context.Context, req dto.UpdateCommentRequest) error
@@ -107,6 +107,10 @@ func (s *commentService) Reply(ctx context.Context, req dto.CommentRequest) (dto
 		return dto.CommentResponse{}, err
 	}
 
+	if commentReplied.DisciplineListDocumentID != disciplineListDocument.ID {
+		return dto.CommentResponse{}, myerror.New("comment does not belong to this discipline list document", http.StatusUnauthorized)
+	}
+
 	if commentReplied.Status != nil {
 		return dto.CommentResponse{}, myerror.New("this comment already has a status", http.StatusUnauthorized)
 	}
@@ -163,10 +167,19 @@ func (s *commentService) Reply(ctx context.Context, req dto.CommentRequest) (dto
 	}, nil
 }
 
-func (s *commentService) GetById(ctx context.Context, id string) (dto.CommentResponse, error) {
+func (s *commentService) GetById(ctx context.Context, userId, id string) (dto.CommentResponse, error) {
+	user, err := s.userRepository.GetById(ctx, nil, userId)
+	if err != nil {
+		return dto.CommentResponse{}, err
+	}
+
 	comment, err := s.commentRepository.GetByID(ctx, nil, id, "User", "DisciplineListDocument.Document")
 	if err != nil {
 		return dto.CommentResponse{}, err
+	}
+
+	if user.PackageID != nil && comment.DisciplineListDocument.PackageID != *user.PackageID {
+		return dto.CommentResponse{}, myerror.New("you dont have permission in this comment", http.StatusUnauthorized)
 	}
 
 	var replies []dto.CommentResponse
@@ -315,8 +328,19 @@ func (s *commentService) Update(ctx context.Context, req dto.UpdateCommentReques
 		return myerror.New("you dont have permission in this comment", http.StatusUnauthorized)
 	}
 
-	if req.Status != nil && comment.CommentReplyID != nil {
-		return myerror.New("this is not parent comment", http.StatusUnauthorized)
+	if req.Status != nil {
+		if comment.CommentReplyID != nil {
+			return myerror.New("this is not parent comment", http.StatusUnauthorized)
+		}
+
+		if user.Role != entity.RoleReviewer && user.Role != entity.RoleSuperAdmin {
+			return myerror.New("you dont have permission to set comment status", http.StatusUnauthorized)
+		}
+
+		status := entity.CommentStatus(*req.Status)
+		if status != entity.CommentStatusAccepted && status != entity.CommentStatusReject {
+			return myerror.New("invalid comment status", http.StatusBadRequest)
+		}
 	}
 
 	if comment.Status != nil {
