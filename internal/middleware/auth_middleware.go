@@ -2,8 +2,10 @@ package middleware
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
+	"github.com/CRS-Project/crs-backend/internal/entity"
 	myerror "github.com/CRS-Project/crs-backend/internal/pkg/error"
 	myjwt "github.com/CRS-Project/crs-backend/internal/pkg/jwt"
 	"github.com/CRS-Project/crs-backend/internal/pkg/response"
@@ -81,6 +83,29 @@ func (m Middleware) Authenticate() gin.HandlerFunc {
 			res := response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, ErrTokenNotAllowed)
 			res.SendWithAbort(ctx)
 			return
+		}
+
+		// Stateful validation against the database: a token is only accepted
+		// while the user still exists (not soft-deleted) and the token was
+		// issued at or after the user's last credential change. This revokes
+		// stolen/old access tokens once the account is deleted or its
+		// password/email is changed. Skipped when no DB is wired (unit tests).
+		if m.db != nil {
+			var user entity.User
+			if err := m.db.WithContext(ctx.Request.Context()).
+				Select("id", "password_changed_at").
+				Take(&user, "id = ?", idToken["user_id"]).Error; err != nil {
+				response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, ErrTokenInvalid).SendWithAbort(ctx)
+				return
+			}
+
+			if user.PasswordChangedAt != nil {
+				iatUnix, perr := strconv.ParseInt(idToken["iat"], 10, 64)
+				if perr != nil || iatUnix < user.PasswordChangedAt.Unix() {
+					response.NewFailed(MESSAGE_FAILED_VERIFY_TOKEN, ErrTokenInvalid).SendWithAbort(ctx)
+					return
+				}
+			}
 		}
 
 		ctx.Set("token", authHeader)

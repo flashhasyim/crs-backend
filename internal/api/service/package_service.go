@@ -18,7 +18,7 @@ type (
 	PackageService interface {
 		CreatePackage(ctx context.Context, req dto.CreatePackageRequest) (dto.PackageInfo, error)
 		GetByID(ctx context.Context, id string) (dto.PackageInfo, error)
-		GetAll(ctx context.Context, metaReq meta.Meta) ([]dto.PackageInfo, meta.Meta, error)
+		GetAll(ctx context.Context, userId string, metaReq meta.Meta) ([]dto.PackageInfo, meta.Meta, error)
 		GetAllByUser(ctx context.Context, userId string) ([]dto.PackageInfo, error)
 		UpdatePackage(ctx context.Context, req dto.UpdatePackageRequest) (dto.PackageInfo, error)
 		DeletePackage(ctx context.Context, id string) error
@@ -73,7 +73,23 @@ func (s *packageService) GetByID(ctx context.Context, id string) (dto.PackageInf
 	return pkg.ToInfo(), nil
 }
 
-func (s *packageService) GetAll(ctx context.Context, metaReq meta.Meta) ([]dto.PackageInfo, meta.Meta, error) {
+func (s *packageService) GetAll(ctx context.Context, userId string, metaReq meta.Meta) ([]dto.PackageInfo, meta.Meta, error) {
+	// A package-scoped user (contractor/reviewer) may only see their own
+	// package; only a SUPER ADMIN (nil PackageID) gets the full list. This
+	// keeps the package list consistent with every other scoped collection.
+	user, err := s.userRepository.GetById(ctx, nil, userId)
+	if err != nil {
+		return nil, meta.Meta{}, err
+	}
+
+	if user.PackageID != nil {
+		pkg, err := s.packageRepository.GetByID(ctx, nil, user.PackageID.String())
+		if err != nil {
+			return nil, meta.Meta{}, err
+		}
+		return []dto.PackageInfo{pkg.ToInfo()}, metaReq, nil
+	}
+
 	pkgs, metaRes, err := s.packageRepository.GetAll(ctx, nil, metaReq)
 	if err != nil {
 		return nil, meta.Meta{}, err

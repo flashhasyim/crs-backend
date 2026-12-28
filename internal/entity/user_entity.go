@@ -1,6 +1,8 @@
 package entity
 
 import (
+	"time"
+
 	"github.com/CRS-Project/crs-backend/internal/dto"
 	"github.com/google/uuid"
 )
@@ -20,6 +22,18 @@ type User struct {
 	Password   string    `json:"password" gorm:"not null"`
 	IsVerified bool      `json:"is_verified" gorm:"default:false;not null"`
 	Role       Role      `json:"role" gorm:"default:REVIEWER;not null"`
+
+	// PasswordChangedAt marks the last time the credentials (password or
+	// email) changed. Access/reset tokens issued before this instant are
+	// rejected, so a stolen token stops working after the owner (or an admin)
+	// changes the account's credentials.
+	PasswordChangedAt *time.Time `json:"-" gorm:""`
+
+	// LastResetPasswordJTI is the id of the most recently consumed password-
+	// reset token. It makes a reset token single-use: replaying the same token
+	// is rejected even when issuance and use fall in the same clock second,
+	// where the second-granular iat comparison cannot distinguish them.
+	LastResetPasswordJTI string `json:"-" gorm:""`
 
 	Initial          string  `json:"initial" gorm:"not null"`
 	Institution      string  `json:"institution" gorm:"not null"`

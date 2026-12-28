@@ -54,7 +54,13 @@ func (c *packageController) CreatePackage(ctx *gin.Context) {
 }
 
 func (c *packageController) GetAll(ctx *gin.Context) {
-	res, metaRes, err := c.packageService.GetAll(ctx.Request.Context(), meta.New(ctx))
+	userId, err := utils.GetUserIdFromCtx(ctx)
+	if err != nil {
+		response.NewFailed("failed get user id", err).Send(ctx)
+		return
+	}
+
+	res, metaRes, err := c.packageService.GetAll(ctx.Request.Context(), userId, meta.New(ctx))
 	if err != nil {
 		response.NewFailed("failed to get packages", err).Send(ctx)
 		return

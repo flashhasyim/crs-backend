@@ -4,7 +4,7 @@ type (
 	CreateUserRequest struct {
 		Name             string  `json:"name" binding:"required"`
 		Email            string  `json:"email" binding:"required,email"`
-		Password         string  `json:"password" binding:"required"`
+		Password         string  `json:"password" binding:"required,min=8"`
 		Initial          string  `json:"initial" binding:"required"`
 		Institution      string  `json:"institution" binding:"required"`
 		PhotoProfile     *string `json:"photo_profile" binding:""`

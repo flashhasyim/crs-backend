@@ -18,6 +18,14 @@ var (
 	ErrInvalidField     = errors.New("invalid filter or sort field")
 )
 
+// nonFilterableFields are entity columns that must never be exposed to the
+// generic filter_by/sort_by mechanism, regardless of the model. Allowing a
+// filter on the password hash turns the list endpoint into an oracle that
+// lets a caller recover the hash character by character.
+var nonFilterableFields = map[string]bool{
+	"password": true,
+}
+
 type MetaService struct {
 	Filter map[string]string
 	Sorter map[string]string
@@ -76,7 +84,7 @@ func AddModels(model any) Option {
 
 				if field.Anonymous {
 					addEmbeddedFields(field.Type, ms, tableName)
-				} else {
+				} else if !nonFilterableFields[jsonTag] {
 					switch field.Type.Kind() {
 					case reflect.String:
 						ms.Filter[jsonTag] = fmt.Sprintf("%s ILIKE ?", fullField)
@@ -202,6 +210,10 @@ func addEmbeddedFields(embedType reflect.Type, ms *MetaService, tablePrefix stri
 			jsonTag := field.Tag.Get("json")
 			if jsonTag == "" {
 				jsonTag = field.Name
+			}
+
+			if nonFilterableFields[jsonTag] {
+				continue
 			}
 
 			fullField := fmt.Sprintf("%s.%s", tablePrefix, jsonTag)

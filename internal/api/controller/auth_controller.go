@@ -2,6 +2,7 @@ package controller
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/CRS-Project/crs-backend/internal/api/service"
 	"github.com/CRS-Project/crs-backend/internal/dto"
@@ -92,6 +93,10 @@ func (c *authController) ChangePassword(ctx *gin.Context) {
 		response.NewFailed("failed change password", myerror.New("token invalid", http.StatusUnauthorized)).Send(ctx)
 		return
 	}
+	if iat, convErr := strconv.ParseInt(claims["iat"], 10, 64); convErr == nil {
+		req.TokenIssuedAt = iat
+	}
+	req.TokenJTI = claims["jti"]
 
 	if err := c.authService.ChangePassword(ctx, req); err != nil {
 		response.NewFailed("failed change password", err).Send(ctx)

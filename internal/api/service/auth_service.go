@@ -131,12 +131,26 @@ func (s *authService) ChangePassword(ctx context.Context, req dto.ChangePassword
 		return myerror.New("token invalid", http.StatusUnauthorized)
 	}
 
+	// Single-use: reject replay of the exact token that was last consumed
+	// (robust at sub-second resolution), and reject any token issued strictly
+	// before the last credential change (defends tokens minted before an
+	// email/password change).
+	if req.TokenJTI != "" && req.TokenJTI == user.LastResetPasswordJTI {
+		return myerror.New("token invalid", http.StatusUnauthorized)
+	}
+	if user.PasswordChangedAt != nil && req.TokenIssuedAt < user.PasswordChangedAt.Unix() {
+		return myerror.New("token invalid", http.StatusUnauthorized)
+	}
+
 	hashedPassword, err := utils.HashPassword(req.NewPassword)
 	if err != nil {
 		return err
 	}
 
+	now := time.Now()
 	user.Password = hashedPassword
+	user.PasswordChangedAt = &now
+	user.LastResetPasswordJTI = req.TokenJTI
 
 	_, err = s.userRepository.Update(ctx, nil, user)
 	if err != nil {
@@ -162,7 +176,9 @@ func (s *authService) ChangeCurrentPassword(ctx context.Context, userId string, 
 		return err
 	}
 
+	now := time.Now()
 	user.Password = hashedPassword
+	user.PasswordChangedAt = &now
 
 	_, err = s.userRepository.Update(ctx, nil, user)
 	if err != nil {

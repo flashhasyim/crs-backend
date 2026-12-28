@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -179,6 +180,11 @@ func parseToken(tokenString string, key []byte, expectedPurpose string) (map[str
 			payload[key] = strValue
 		}
 	}
+
+	// Expose the issued-at timestamp as a string so callers (auth middleware,
+	// password-reset flow) can reject tokens issued before a credential change
+	// without re-parsing the token.
+	payload["iat"] = strconv.FormatInt(int64(iat), 10)
 
 	return payload, nil
 }

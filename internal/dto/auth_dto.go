@@ -23,14 +23,16 @@ type (
 	}
 
 	ChangePasswordRequest struct {
-		UserID      string
-		Email       string
-		NewPassword string `json:"new_password" binding:"required"`
+		UserID        string
+		Email         string
+		TokenIssuedAt int64
+		TokenJTI      string
+		NewPassword   string `json:"new_password" binding:"required,min=8"`
 	}
 
 	ChangeCurrentPasswordRequest struct {
 		OldPassword string `json:"old_password" binding:"required"`
-		NewPassword string `json:"new_password" binding:"required"`
+		NewPassword string `json:"new_password" binding:"required,min=8"`
 	}
 
 	GetMe struct {

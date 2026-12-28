@@ -58,6 +58,13 @@ func (r *disciplineListDocumentConsolidatorRepository) CreateBulk(ctx context.Co
 		tx = tx.Preload(preload)
 	}
 
+	// GORM's Create returns ErrEmptySlice for an empty slice, which the caller
+	// surfaces as a 500. An update that adds no new consolidators is valid, so
+	// treat it as a no-op.
+	if len(disciplineListDocumentConsolidators) == 0 {
+		return nil
+	}
+
 	if err := tx.WithContext(ctx).Create(&disciplineListDocumentConsolidators).Error; err != nil {
 		return err
 	}
@@ -173,6 +180,10 @@ func (r *disciplineListDocumentConsolidatorRepository) DeleteByDisciplineGroupCo
 func (r *disciplineListDocumentConsolidatorRepository) DeleteBulk(ctx context.Context, tx *gorm.DB, disciplineListDocumentConcolidatorIDs []string) error {
 	if tx == nil {
 		tx = r.db
+	}
+
+	if len(disciplineListDocumentConcolidatorIDs) == 0 {
+		return nil
 	}
 
 	if err := tx.WithContext(ctx).

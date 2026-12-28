@@ -35,6 +35,7 @@ func NewRest() RestConfig {
 	}
 	db := db.New()
 	app := gin.Default()
+	configureTrustedProxies(app)
 	middleware := middleware.New(db)
 	server := NewRouter(app, middleware)
 
@@ -92,6 +93,32 @@ func NewRest() RestConfig {
 
 	return RestConfig{
 		server: server,
+	}
+}
+
+// configureTrustedProxies controls which upstream hops gin will believe when
+// it derives the client IP from X-Forwarded-For. By default gin trusts every
+// proxy, so a client can forge X-Forwarded-For and defeat the per-IP login
+// rate limit. TRUSTED_PROXIES is a comma-separated list of proxy IPs/CIDRs
+// (e.g. the reverse proxy's address or subnet); when empty, no forwarding
+// headers are trusted and the direct peer address is used.
+func configureTrustedProxies(app *gin.Engine) {
+	raw := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES"))
+	if raw == "" {
+		if err := app.SetTrustedProxies(nil); err != nil {
+			log.Fatalf("failed to configure trusted proxies: %v", err)
+		}
+		return
+	}
+
+	var proxies []string
+	for _, p := range strings.Split(raw, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			proxies = append(proxies, p)
+		}
+	}
+	if err := app.SetTrustedProxies(proxies); err != nil {
+		log.Fatalf("failed to configure trusted proxies: %v", err)
 	}
 }
 

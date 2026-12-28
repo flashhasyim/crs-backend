@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/CRS-Project/crs-backend/internal/api/repository"
 	"github.com/CRS-Project/crs-backend/internal/dto"
@@ -217,7 +218,36 @@ func (s *userService) Update(ctx context.Context, userId string, req dto.UpdateU
 		return dto.UserNonAdminDetailResponse{}, myerror.New("role not allowed", http.StatusUnauthorized)
 	}
 
+	credentialChanged := false
+
+	// Changing one's own email is a credential change: it would otherwise let
+	// a stolen access token take the account over through the password-reset
+	// flow. Verifying the current password is checked here, before the
+	// password block can overwrite the stored hash. An admin may still change
+	// another user's email.
+	if req.Email != user.Email {
+		if curUser.ID == user.ID {
+			if req.OldPassword == nil {
+				return dto.UserNonAdminDetailResponse{}, myerror.New("old password is required to change email", http.StatusBadRequest)
+			}
+
+			validPassword, err := utils.CheckPassword(user.Password, []byte(*req.OldPassword))
+			if err != nil || !validPassword {
+				return dto.UserNonAdminDetailResponse{}, myerror.New("old password is invalid", http.StatusBadRequest)
+			}
+		}
+		credentialChanged = true
+	}
+
 	if req.Password != nil && *req.Password != "" {
+		// An empty password means "unchanged" (the frontend sends it on every
+		// profile save); a non-empty one must satisfy the minimum length. This
+		// is enforced here rather than via a binding tag so the empty-string
+		// "unchanged" case is not rejected at bind time.
+		if len(*req.Password) < 8 {
+			return dto.UserNonAdminDetailResponse{}, myerror.New("new password must be at least 8 characters", http.StatusBadRequest)
+		}
+
 		if curUser.Role != entity.RoleSuperAdmin && curUser.ID.String() != user.ID.String() {
 			return dto.UserNonAdminDetailResponse{}, myerror.New("role not allowed to change password", http.StatusUnauthorized)
 		}
@@ -238,6 +268,7 @@ func (s *userService) Update(ctx context.Context, userId string, req dto.UpdateU
 			return dto.UserNonAdminDetailResponse{}, err
 		}
 		user.Password = hashPassword
+		credentialChanged = true
 	}
 
 	var disciplineID string
@@ -263,6 +294,10 @@ func (s *userService) Update(ctx context.Context, userId string, req dto.UpdateU
 		user.UserDiscipline = nil
 	}
 	user.UpdatedBy = uuid.MustParse(userId)
+	if credentialChanged {
+		now := time.Now()
+		user.PasswordChangedAt = &now
+	}
 
 	_, err = s.userRepository.Update(ctx, nil, user)
 	if err != nil {
